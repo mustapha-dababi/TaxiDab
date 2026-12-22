@@ -114,20 +114,29 @@
     var data = loadJson(DB_KEY, []);
     if (!Array.isArray(data)) return [];
     return data.filter(function (e) {
-      return e && typeof e === "object" && typeof e.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.date);
-    }).map(normalizeEntry);
+      return e && typeof e === "object" && isValidDateKey(e.date);
+    }).map(function (raw) {
+      return normalizeEntry(raw, false);
+    });
   }
 
-  function normalizeEntry(raw) {
+  function fingerprintEntry(date, status, recette, fuel, personal) {
+    return "imp_" + date + "_" + status + "_" + recette.toFixed(2) + "_" + fuel.toFixed(2) + "_" + personal.toFixed(2);
+  }
+
+  function normalizeEntry(raw, deterministicId) {
     var status = STATUS_META[raw.status] ? raw.status : "work";
     var recette = status === "work" ? toSafeNum(raw.recette) : 0;
     var fuel = status === "work" ? toSafeNum(raw.fuel) : 0;
     var personal = toSafeNum(raw.personal);
     var r = compute(recette, fuel, personal);
+    var id = raw.id
+      ? String(raw.id)
+      : (deterministicId ? fingerprintEntry(raw.date, status, recette, fuel, personal) : makeId());
     return {
-      id: raw.id ? String(raw.id) : makeId(),
+      id: id,
       date: raw.date,
-      label: raw.label || fmtDisplayDate(raw.date),
+      label: fmtDisplayDate(raw.date),
       status: status,
       recette: recette,
       fuel: fuel,
@@ -139,12 +148,20 @@
     };
   }
 
+  function parsePrefDays(value, fallback) {
+    if (value === null || value === undefined || value === "") return fallback;
+    var n = Number(value);
+    if (!isFinite(n) || Math.floor(n) !== n) return fallback;
+    return Math.max(0, Math.min(31, n));
+  }
+
   function loadPrefs() {
     var data = loadJson(PREFS_KEY, null);
     if (!data || typeof data !== "object") return { restDays: 6, breakdownDays: 2 };
-    var rest = Math.max(0, Math.min(31, parseInt(data.restDays, 10) || 0));
-    var brk = Math.max(0, Math.min(31, parseInt(data.breakdownDays, 10) || 0));
-    return { restDays: rest, breakdownDays: brk };
+    return {
+      restDays: parsePrefDays(data.restDays, 6),
+      breakdownDays: parsePrefDays(data.breakdownDays, 2)
+    };
   }
 
   function persist() {
@@ -179,6 +196,17 @@
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
 
+  function isValidDateKey(key) {
+    if (typeof key !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+    var parts = key.split("-");
+    var y = Number(parts[0]);
+    var m = Number(parts[1]);
+    var d = Number(parts[2]);
+    if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+    var dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+  }
+
   function todayKey() {
     return dateToKey(new Date());
   }
@@ -199,6 +227,15 @@
 
   function currentMonthKey() {
     return todayKey().slice(0, 7);
+  }
+
+  function maxAllowedMonthKey() {
+    var maxMk = currentMonthKey();
+    entries.forEach(function (e) {
+      var mk = String(e.date).slice(0, 7);
+      if (mk > maxMk) maxMk = mk;
+    });
+    return maxMk;
   }
 
   function shiftMonthKey(mk, delta) {
@@ -232,7 +269,7 @@
   }
 
   function fmtInputNum(n) {
-    if (!n) return "";
+    if (!n || Math.abs(n) < 0.005) return "";
     return String(Math.round(n * 100) / 100).replace(".", ",");
   }
 
@@ -241,13 +278,21 @@
     return isFinite(n) && n > 0 ? n : 0;
   }
 
-  function parseNum(raw) {
-    if (raw === null || raw === undefined) return 0;
+  function parseStrictNum(raw) {
+    if (raw === null || raw === undefined) return { ok: true, value: 0 };
     var clean = String(raw).trim().replace(/\s+/g, "").replace(",", ".");
-    if (!clean) return 0;
-    if (!/^\d+(\.\d*)?$/.test(clean) && !/^\.\d+$/.test(clean)) return 0;
+    if (!clean) return { ok: true, value: 0 };
+    if (!/^\d+(\.\d*)?$/.test(clean) && !/^\.\d+$/.test(clean)) {
+      return { ok: false, value: 0 };
+    }
     var n = parseFloat(clean);
-    return isFinite(n) && n > 0 ? n : 0;
+    if (!isFinite(n) || n < 0) return { ok: false, value: 0 };
+    return { ok: true, value: n };
+  }
+
+  function parseNum(raw) {
+    var res = parseStrictNum(raw);
+    return res.ok ? res.value : 0;
   }
 
   function fmt(n) {
@@ -300,9 +345,10 @@
   }
 
   function syncDateUI() {
-    els.inDate.value = selectedDate;
-    var yk = yesterdayKey();
     var tk = todayKey();
+    var yk = yesterdayKey();
+    els.inDate.max = tk;
+    els.inDate.value = selectedDate;
     els.btnDateYesterday.classList.toggle("active", selectedDate === yk);
     els.btnDateToday.classList.toggle("active", selectedDate === tk);
     var isNightDefault = !editingId && new Date().getHours() < NIGHT_CUTOFF_HOUR && selectedDate === yk;
@@ -360,6 +406,7 @@
 
   function resetForm(keepDate) {
     editingId = null;
+    currentStatus = "work";
     els.editBanner.classList.add("hidden");
     els.inRecette.value = "";
     els.inFuel.value = "";
@@ -390,10 +437,7 @@
     }
   }
 
-  function buildPayload(id) {
-    var recette = currentStatus === "work" ? parseNum(els.inRecette.value) : 0;
-    var fuel = currentStatus === "work" ? parseNum(els.inFuel.value) : 0;
-    var personal = parseNum(els.inPersonal.value);
+  function buildPayload(id, recette, fuel, personal) {
     var r = compute(recette, fuel, personal);
     return {
       id: id || makeId(),
@@ -411,49 +455,86 @@
   }
 
   function commitSave(allowDuplicate) {
-    var recette = currentStatus === "work" ? parseNum(els.inRecette.value) : 0;
-    if (currentStatus === "work" && recette <= 0) {
+    var recetteRes = currentStatus === "work" ? parseStrictNum(els.inRecette.value) : { ok: true, value: 0 };
+    if (!recetteRes.ok) {
+      toast("\u26A0 Montant de recette invalide", "warn");
+      els.inRecette.focus();
+      return;
+    }
+    if (currentStatus === "work" && recetteRes.value <= 0) {
       toast("\u26A0 Entrez d'abord votre recette totale", "warn");
       els.inRecette.focus();
       return;
     }
 
-    if (!selectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
-      selectedDate = defaultNightDateKey();
-      syncDateUI();
+    var fuelRes = currentStatus === "work" ? parseStrictNum(els.inFuel.value) : { ok: true, value: 0 };
+    if (!fuelRes.ok) {
+      toast("\u26A0 Montant carburant invalide", "warn");
+      els.inFuel.focus();
+      return;
     }
 
-    if (!editingId && !allowDuplicate) {
+    var personalRes = parseStrictNum(els.inPersonal.value);
+    if (!personalRes.ok) {
+      toast("\u26A0 Montant d\u00E9penses perso invalide", "warn");
+      els.inPersonal.focus();
+      return;
+    }
+
+    if (!isValidDateKey(selectedDate)) {
+      toast("\u26A0 Date invalide", "warn");
+      selectedDate = defaultNightDateKey();
+      syncDateUI();
+      return;
+    }
+
+    if (selectedDate > todayKey()) {
+      toast("\u26A0 Impossible d'enregistrer une date future", "warn");
+      selectedDate = todayKey();
+      syncDateUI();
+      return;
+    }
+
+    if (!allowDuplicate) {
       var existing = entries.find(function (e) {
-        return e.date === selectedDate;
+        return e.date === selectedDate && e.id !== editingId;
       });
       if (existing) {
-        openDupModal(existing);
+        openDupModal(existing, Boolean(editingId));
         return;
       }
     }
 
     var meta = STATUS_META[currentStatus];
     var wasEditing = Boolean(editingId);
+    var savedStatus = currentStatus;
     var savedDate = selectedDate;
+    var prevEntries = entries.slice();
+    var payload = buildPayload(editingId, recetteRes.value, fuelRes.value, personalRes.value);
 
     if (editingId) {
       var idx = entries.findIndex(function (e) {
         return e.id === editingId;
       });
       if (idx !== -1) {
-        entries[idx] = buildPayload(editingId);
+        entries[idx] = payload;
       } else {
-        entries.push(buildPayload());
+        entries.push(payload);
       }
     } else {
-      entries.push(buildPayload());
+      entries.push(payload);
     }
 
     sortEntries();
-    if (!persist()) return;
+    if (!persist()) {
+      entries = prevEntries;
+      return;
+    }
 
     viewMonth = savedDate.slice(0, 7);
+    if (document.activeElement && document.activeElement.blur) {
+      document.activeElement.blur();
+    }
     els.btnSave.classList.add("saved");
     setTimeout(function () {
       els.btnSave.classList.remove("saved");
@@ -462,7 +543,7 @@
     toast(
       wasEditing
         ? "\u2713 Journ\u00E9e mise \u00E0 jour"
-        : "\u2713 Journ\u00E9e " + (currentStatus === "work" ? "de travail" : meta.label.toLowerCase()) + " enregistr\u00E9e"
+        : "\u2713 Journ\u00E9e " + (savedStatus === "work" ? "de travail" : meta.label.toLowerCase()) + " enregistr\u00E9e"
     );
 
     resetForm(false);
@@ -474,8 +555,8 @@
     commitSave(false);
   }
 
-  function openDupModal(existing) {
-    pendingDup = existing;
+  function openDupModal(existing, isMovingEdit) {
+    pendingDup = { entry: existing, isMovingEdit: Boolean(isMovingEdit) };
     var meta = STATUS_META[existing.status] || STATUS_META.work;
     var desc = meta.emoji + " " + meta.label + " le " + fmtDisplayDate(existing.date);
     if (existing.status === "work") {
@@ -483,8 +564,16 @@
     }
     els.dupModalText.textContent =
       "Une entr\u00E9e existe d\u00E9j\u00E0 : " + desc + ". Que voulez-vous faire ?";
+    els.btnDupEdit.classList.toggle("hidden", Boolean(isMovingEdit));
+    els.btnDupAdd.textContent = isMovingEdit
+      ? "Conserver les deux \u00E0 cette date"
+      : "Ajouter en plus (2\u1D49 shift)";
     els.dupModal.classList.remove("hidden");
-    els.btnDupEdit.focus();
+    if (isMovingEdit) {
+      els.btnDupAdd.focus();
+    } else {
+      els.btnDupEdit.focus();
+    }
   }
 
   function closeDupModal() {
@@ -533,31 +622,58 @@
     return count;
   }
 
+  function uniqueDayStatusCounts(list) {
+    var byDate = {};
+    var priority = { rest: 1, breakdown: 2, work: 3 };
+    list.forEach(function (e) {
+      var prev = byDate[e.date];
+      if (!prev || (priority[e.status] || 0) > (priority[prev] || 0)) {
+        byDate[e.date] = e.status;
+      }
+    });
+    var counts = { work: 0, rest: 0, breakdown: 0, total: 0 };
+    Object.keys(byDate).forEach(function (d) {
+      var st = byDate[d];
+      if (counts[st] !== undefined) counts[st]++;
+      counts.total++;
+    });
+    return counts;
+  }
+
   function renderDashboard() {
     els.monthTitle.textContent = fmtMonthTitle(viewMonth);
-    els.btnNextMonth.disabled = viewMonth >= currentMonthKey();
+    els.btnNextMonth.disabled = viewMonth >= maxAllowedMonthKey();
 
     var month = entriesOfMonth(viewMonth);
     var net = sum(month, "netChauffeur");
     var netPatron = sum(month, "netPatron");
     var patron = sum(month, "partPatron");
     var fuel = sum(month, "fuel");
+    var personal = sum(month, "personal");
     var recette = sum(month, "recette");
-    var workEntries = month.filter(function (e) {
-      return e.status === "work";
-    }).length;
+    var counts = uniqueDayStatusCounts(month);
 
     setValue(els.monthNet, fmt(net));
     els.monthNet.classList.toggle("neg-text", net < -0.004);
 
-    var active = workEntries > 0;
+    var active = counts.work > 0;
     els.badgeActive.classList.toggle("on", active);
     els.badgeActive.textContent = active ? "\u2191 ACTIF" : "INACTIF";
-    els.monthMeta.textContent =
-      month.length === 0
-        ? "Aucune journ\u00E9e ce mois"
-        : month.length + " entr\u00E9e" + (month.length > 1 ? "s" : "") +
-          " (" + workEntries + " de travail)";
+    if (month.length === 0) {
+      els.monthMeta.textContent = "Aucune journ\u00E9e ce mois";
+    } else {
+      var parts = [
+        counts.total + " jour" + (counts.total > 1 ? "s" : "") +
+        " (" + counts.work + " de travail)"
+      ];
+      if (month.length > counts.total) {
+        parts.push(month.length + " entr\u00E9es");
+      }
+      if (personal > 0) {
+        parts.push("D\u00E9p. perso : " + fmt(personal));
+      }
+      els.monthMeta.textContent = parts.join(" \u2022 ");
+    }
 
     setValue(els.monthNetPatron, fmt(netPatron));
     els.monthNetPatron.classList.toggle("neg-text", netPatron < -0.004);
@@ -565,11 +681,7 @@
     setValue(els.monthFuel, fmt(fuel));
     setValue(els.monthRecette, fmt(recette));
 
-    var counts = { work: 0, rest: 0, breakdown: 0 };
-    month.forEach(function (e) {
-      if (counts[e.status] !== undefined) counts[e.status]++;
-    });
-    var total = Math.max(1, month.length);
+    var total = Math.max(1, counts.total);
     els.barWork.style.width = ((counts.work / total) * 100).toFixed(1) + "%";
     els.barRest.style.width = ((counts.rest / total) * 100).toFixed(1) + "%";
     els.barBreakdown.style.width = ((counts.breakdown / total) * 100).toFixed(1) + "%";
@@ -637,7 +749,7 @@
       var dateBox = document.createElement("div");
       dateBox.className = "entry-date";
       var strong = document.createElement("strong");
-      strong.textContent = entry.label || fmtDisplayDate(entry.date);
+      strong.textContent = fmtDisplayDate(entry.date);
       var statusBadge = document.createElement("span");
       statusBadge.className = "entry-status " + meta.cls;
       statusBadge.textContent = meta.emoji + " " + meta.label;
@@ -723,6 +835,7 @@
   }
 
   function ejectEntry(id, card) {
+    card.style.pointerEvents = "none";
     var h = card.offsetHeight;
     card.style.height = h + "px";
     card.classList.add("eject");
@@ -731,23 +844,41 @@
     card.style.padding = "0px";
     card.style.borderWidth = "0px";
     setTimeout(function () {
+      var prevEntries = entries.slice();
       entries = entries.filter(function (e) {
         return e.id !== id;
       });
+      if (!persist()) {
+        entries = prevEntries;
+        renderDashboard();
+        return;
+      }
       if (editingId === id) {
         resetForm(false);
       }
-      persist();
       renderDashboard();
       renderCopilot();
       toast("\uD83D\uDDD1\uFE0F Journ\u00E9e supprim\u00E9e", "warn");
     }, 360);
   }
 
-  function renderCopilot() {
-    var workDays = entries.filter(function (e) {
-      return e.status === "work";
+  function dailyWorkTotals() {
+    var byDate = {};
+    entries.forEach(function (e) {
+      if (e.status !== "work") return;
+      byDate[e.date] = (byDate[e.date] || 0) + (e.netChauffeur || 0);
     });
+    return Object.keys(byDate)
+      .sort(function (a, b) {
+        return b.localeCompare(a);
+      })
+      .map(function (date) {
+        return { date: date, netChauffeur: byDate[date] };
+      });
+  }
+
+  function renderCopilot() {
+    var workDays = dailyWorkTotals();
     var recent = workDays.slice(0, 30);
     var avg = recent.length > 0 ? sum(recent, "netChauffeur") / recent.length : 0;
 
@@ -797,15 +928,19 @@
       toast("Maximum atteint (" + nm.days + " j en " + nm.label + ")", "warn");
       return;
     }
+    var prevVal = prefs[key];
     prefs[key] = next;
-    persistPrefs();
+    if (!persistPrefs()) {
+      prefs[key] = prevVal;
+      return;
+    }
     renderCopilot();
   }
 
   function exportJson() {
     var payload = {
       app: "TaxiDab",
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       prefs: prefs,
       entries: entries
@@ -835,29 +970,43 @@
           toast("\u26A0 Fichier invalide", "warn");
           return;
         }
+        var prevEntries = entries.slice();
+        var prevPrefs = { restDays: prefs.restDays, breakdownDays: prefs.breakdownDays };
         var existingById = {};
         entries.forEach(function (e) {
           existingById[e.id] = true;
         });
         var added = 0;
         list.forEach(function (raw) {
-          if (!raw || typeof raw !== "object" || typeof raw.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw.date)) {
+          if (!raw || typeof raw !== "object" || !isValidDateKey(raw.date)) {
             return;
           }
-          var norm = normalizeEntry(raw);
+          var norm = normalizeEntry(raw, true);
           if (!existingById[norm.id]) {
             entries.push(norm);
             existingById[norm.id] = true;
             added++;
           }
         });
-        if (parsed && parsed.prefs && typeof parsed.prefs === "object") {
-          prefs.restDays = Math.max(0, Math.min(31, parseInt(parsed.prefs.restDays, 10) || prefs.restDays));
-          prefs.breakdownDays = Math.max(0, Math.min(31, parseInt(parsed.prefs.breakdownDays, 10) || prefs.breakdownDays));
-          persistPrefs();
-        }
         sortEntries();
-        persist();
+        if (!persist()) {
+          entries = prevEntries;
+          return;
+        }
+        if (parsed && parsed.prefs && typeof parsed.prefs === "object") {
+          var nextRest = parsePrefDays(parsed.prefs.restDays, prefs.restDays);
+          var nextBrk = parsePrefDays(parsed.prefs.breakdownDays, prefs.breakdownDays);
+          var nm = nextMonthInfo();
+          if (nextRest + nextBrk > nm.days) {
+            nextBrk = Math.max(0, nm.days - nextRest);
+            if (nextRest > nm.days) nextRest = nm.days;
+          }
+          prefs.restDays = nextRest;
+          prefs.breakdownDays = nextBrk;
+          if (!persistPrefs()) {
+            prefs = prevPrefs;
+          }
+        }
         renderDashboard();
         renderCopilot();
         toast("\u2713 Import termin\u00E9 : " + added + " ajout\u00E9e" + (added > 1 ? "s" : ""));
@@ -877,24 +1026,44 @@
       return;
     }
     var title = fmtMonthTitle(viewMonth);
-    var workCount = month.filter(function (e) { return e.status === "work"; }).length;
-    var restCount = month.filter(function (e) { return e.status === "rest"; }).length;
-    var brkCount = month.filter(function (e) { return e.status === "breakdown"; }).length;
-    var text =
-      "\uD83D\uDE95 TaxiDab \u2014 Bilan " + title + "\n" +
-      "\u2022 Travail : " + workCount + " j | Repos : " + restCount + " j | Panne : " + brkCount + " j\n" +
-      "\u2022 Recette totale : " + fmt(sum(month, "recette")) + "\n" +
-      "\u2022 Part patron (2/3) : " + fmt(sum(month, "partPatron")) + "\n" +
-      "\u2022 Carburant : " + fmt(sum(month, "fuel")) + "\n" +
-      "\u2022 Net patron : " + fmt(sum(month, "netPatron")) + "\n" +
-      "\u2022 Mon net : " + fmt(sum(month, "netChauffeur"));
+    var counts = uniqueDayStatusCounts(month);
+    var personalTotal = sum(month, "personal");
+    var lines = [
+      "\uD83D\uDE95 TaxiDab \u2014 Bilan " + title,
+      "\u2022 Travail : " + counts.work + " j | Repos : " + counts.rest + " j | Panne : " + counts.breakdown + " j",
+      "\u2022 Recette totale : " + fmt(sum(month, "recette")),
+      "\u2022 Part patron (2/3) : " + fmt(sum(month, "partPatron")),
+      "\u2022 Carburant : " + fmt(sum(month, "fuel")),
+      "\u2022 Net patron : " + fmt(sum(month, "netPatron"))
+    ];
+    if (personalTotal > 0) {
+      lines.push("\u2022 D\u00E9penses perso : " + fmt(personalTotal));
+    }
+    lines.push("\u2022 Mon net : " + fmt(sum(month, "netChauffeur")));
+    if (month.length > counts.total) {
+      lines.push("(" + month.length + " entr\u00E9es sur " + counts.total + " jours)");
+    }
+    var text = lines.join("\n");
 
     if (navigator.share) {
-      navigator.share({ title: "TaxiDab — " + title, text: text }).catch(function () {});
+      navigator.share({ title: "TaxiDab \u2014 " + title, text: text }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
+      });
       return;
     }
-    var waUrl = "https://wa.me/?text=" + encodeURIComponent(text);
-    window.open(waUrl, "_blank", "noopener");
+    window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
+  }
+
+  function refreshHeaderDate() {
+    var d = new Date();
+    var week = d.toLocaleDateString("fr-FR", { weekday: "long" });
+    var rest = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    els.headerDate.textContent = week.charAt(0).toUpperCase() + week.slice(1) + " " + rest;
+  }
+
+  function isFormPristine() {
+    return !editingId && !els.inRecette.value && !els.inFuel.value && !els.inPersonal.value;
   }
 
   function bindEvents() {
@@ -922,14 +1091,21 @@
     });
 
     els.inDate.addEventListener("change", function () {
-      if (els.inDate.value) {
-        selectedDate = els.inDate.value;
+      if (!els.inDate.value) return;
+      if (!isValidDateKey(els.inDate.value)) {
         syncDateUI();
+        return;
       }
+      if (els.inDate.value > todayKey()) {
+        toast("\u26A0 Impossible de choisir une date future", "warn");
+        selectedDate = todayKey();
+      } else {
+        selectedDate = els.inDate.value;
+      }
+      syncDateUI();
     });
 
     els.btnCancelEdit.addEventListener("click", function () {
-      currentStatus = "work";
       resetForm(false);
       toast("Modification annul\u00E9e");
     });
@@ -961,7 +1137,7 @@
 
     els.btnNextMonth.addEventListener("click", function () {
       var next = shiftMonthKey(viewMonth, 1);
-      if (next <= currentMonthKey()) {
+      if (next <= maxAllowedMonthKey()) {
         viewMonth = next;
         showAllHistory = false;
         renderDashboard();
@@ -989,7 +1165,7 @@
     });
 
     els.btnDupEdit.addEventListener("click", function () {
-      var target = pendingDup;
+      var target = pendingDup && pendingDup.entry;
       closeDupModal();
       if (target) startEdit(target);
     });
@@ -1003,14 +1179,28 @@
     els.dupModal.addEventListener("click", function (e) {
       if (e.target === els.dupModal) closeDupModal();
     });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !els.dupModal.classList.contains("hidden")) {
+        closeDupModal();
+      }
+    });
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState !== "visible") return;
+      refreshHeaderDate();
+      if (isFormPristine()) {
+        selectedDate = defaultNightDateKey();
+      }
+      syncDateUI();
+      renderDashboard();
+      renderCopilot();
+    });
   }
 
   function init() {
     sortEntries();
-    var d = new Date();
-    var week = d.toLocaleDateString("fr-FR", { weekday: "long" });
-    var rest = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
-    els.headerDate.textContent = week.charAt(0).toUpperCase() + week.slice(1) + " " + rest;
+    refreshHeaderDate();
 
     syncDateUI();
     syncStatusUI();

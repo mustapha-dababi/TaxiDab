@@ -1,4 +1,4 @@
-const CACHE_NAME = "taxidab-v2";
+const CACHE_NAME = "taxidab-v3";
 
 const ASSETS = [
   "./",
