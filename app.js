@@ -3,6 +3,8 @@
 
   var DB_KEY = "taxidab_entries_v1";
   var PREFS_KEY = "taxidab_prefs_v1";
+  var HISTORY_PAGE_SIZE = 15;
+  var NIGHT_CUTOFF_HOUR = 8;
 
   var STATUS_META = {
     work: { emoji: "\uD83D\uDE95", label: "Travail", cls: "st-work" },
@@ -10,46 +12,85 @@
     breakdown: { emoji: "\uD83D\uDD27", label: "Panne", cls: "st-breakdown" }
   };
 
-  var entries = load(DB_KEY, []);
-  var prefs = load(PREFS_KEY, { restDays: 6, breakdownDays: 2 });
+  var entries = loadEntries();
+  var prefs = loadPrefs();
   var currentStatus = "work";
+  var selectedDate = defaultNightDateKey();
+  var editingId = null;
+  var viewMonth = currentMonthKey();
+  var showAllHistory = false;
+  var pendingDup = null;
   var confirmId = null;
+  var confirmCard = null;
   var confirmTimer = null;
   var toastTimer = null;
 
   var els = {
     headerDate: $("#headerDate"),
+    editBanner: $("#editBanner"),
+    editBannerText: $("#editBannerText"),
+    btnCancelEdit: $("#btnCancelEdit"),
     statusSelector: $("#statusSelector"),
+    nightHint: $("#nightHint"),
+    btnDateYesterday: $("#btnDateYesterday"),
+    btnDateToday: $("#btnDateToday"),
+    inDate: $("#inDate"),
+    statusHint: $("#statusHint"),
+    fieldRecette: $("#fieldRecette"),
+    fieldFuel: $("#fieldFuel"),
+    fieldPersonal: $("#fieldPersonal"),
+    labelPersonal: $("#labelPersonal"),
     inRecette: $("#inRecette"),
     inFuel: $("#inFuel"),
     inPersonal: $("#inPersonal"),
+    resultsRow: $("#resultsRow"),
+    cardNetPatron: $("#cardNetPatron"),
+    cardNetChauffeur: $("#cardNetChauffeur"),
     valNetPatron: $("#valNetPatron"),
     valNetChauffeur: $("#valNetChauffeur"),
     btnSave: $("#btnSave"),
     bottomNav: $("#bottomNav"),
     toast: $("#toast"),
+    btnPrevMonth: $("#btnPrevMonth"),
+    btnNextMonth: $("#btnNextMonth"),
+    monthTitle: $("#monthTitle"),
     monthNet: $("#monthNet"),
     badgeActive: $("#badgeActive"),
     monthMeta: $("#monthMeta"),
+    monthNetPatron: $("#monthNetPatron"),
     monthPatron: $("#monthPatron"),
     monthFuel: $("#monthFuel"),
     monthRecette: $("#monthRecette"),
+    allTimeMeta: $("#allTimeMeta"),
     barWork: $("#barWork"),
     barRest: $("#barRest"),
     barBreakdown: $("#barBreakdown"),
     cntWork: $("#cntWork"),
     cntRest: $("#cntRest"),
     cntBreakdown: $("#cntBreakdown"),
+    historyCount: $("#historyCount"),
     historyList: $("#historyList"),
+    btnHistoryMore: $("#btnHistoryMore"),
     historyEmpty: $("#historyEmpty"),
+    btnShare: $("#btnShare"),
+    btnExport: $("#btnExport"),
+    btnImport: $("#btnImport"),
+    inImport: $("#inImport"),
     avgDaily: $("#avgDaily"),
     avgSource: $("#avgSource"),
+    forecastDaysInfo: $("#forecastDaysInfo"),
     cntRestDays: $("#cntRestDays"),
     cntBreakdownDays: $("#cntBreakdownDays"),
     forecastCard: $("#forecastCard"),
+    forecastLabel: $("#forecastLabel"),
     forecastValue: $("#forecastValue"),
     forecastMeta: $("#forecastMeta"),
-    forecastNotice: $("#forecastNotice")
+    forecastNotice: $("#forecastNotice"),
+    dupModal: $("#dupModal"),
+    dupModalText: $("#dupModalText"),
+    btnDupEdit: $("#btnDupEdit"),
+    btnDupAdd: $("#btnDupAdd"),
+    btnDupCancel: $("#btnDupCancel")
   };
 
   function $(sel, root) {
@@ -60,7 +101,7 @@
     return Array.prototype.slice.call((root || document).querySelectorAll(sel));
   }
 
-  function load(key, fallback) {
+  function loadJson(key, fallback) {
     try {
       var raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : fallback;
@@ -69,29 +110,119 @@
     }
   }
 
+  function loadEntries() {
+    var data = loadJson(DB_KEY, []);
+    if (!Array.isArray(data)) return [];
+    return data.filter(function (e) {
+      return e && typeof e === "object" && typeof e.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.date);
+    }).map(normalizeEntry);
+  }
+
+  function normalizeEntry(raw) {
+    var status = STATUS_META[raw.status] ? raw.status : "work";
+    var recette = status === "work" ? toSafeNum(raw.recette) : 0;
+    var fuel = status === "work" ? toSafeNum(raw.fuel) : 0;
+    var personal = toSafeNum(raw.personal);
+    var r = compute(recette, fuel, personal);
+    return {
+      id: raw.id ? String(raw.id) : makeId(),
+      date: raw.date,
+      label: raw.label || fmtDisplayDate(raw.date),
+      status: status,
+      recette: recette,
+      fuel: fuel,
+      personal: personal,
+      partChauffeur: r.partChauffeur,
+      partPatron: r.partPatron,
+      netPatron: r.netPatron,
+      netChauffeur: r.netChauffeur
+    };
+  }
+
+  function loadPrefs() {
+    var data = loadJson(PREFS_KEY, null);
+    if (!data || typeof data !== "object") return { restDays: 6, breakdownDays: 2 };
+    var rest = Math.max(0, Math.min(31, parseInt(data.restDays, 10) || 0));
+    var brk = Math.max(0, Math.min(31, parseInt(data.breakdownDays, 10) || 0));
+    return { restDays: rest, breakdownDays: brk };
+  }
+
   function persist() {
     try {
       localStorage.setItem(DB_KEY, JSON.stringify(entries));
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      toast("\u26A0 Impossible de sauvegarder (stockage plein ou bloqu\u00E9)", "warn");
+      return false;
+    }
   }
 
   function persistPrefs() {
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-    } catch (e) {}
+      return true;
+    } catch (e) {
+      toast("\u26A0 R\u00E9glage non sauvegard\u00E9", "warn");
+      return false;
+    }
+  }
+
+  function makeId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
 
   function pad(n) {
     return String(n).padStart(2, "0");
   }
 
-  function todayKey() {
-    var d = new Date();
+  function dateToKey(d) {
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
 
-  function monthKey() {
+  function todayKey() {
+    return dateToKey(new Date());
+  }
+
+  function yesterdayKey() {
+    var d = new Date();
+    d.setDate(d.getDate() - 1);
+    return dateToKey(d);
+  }
+
+  function defaultNightDateKey() {
+    var d = new Date();
+    if (d.getHours() < NIGHT_CUTOFF_HOUR) {
+      d.setDate(d.getDate() - 1);
+    }
+    return dateToKey(d);
+  }
+
+  function currentMonthKey() {
     return todayKey().slice(0, 7);
+  }
+
+  function shiftMonthKey(mk, delta) {
+    var parts = mk.split("-");
+    var d = new Date(Number(parts[0]), Number(parts[1]) - 1 + delta, 1);
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1);
+  }
+
+  function fmtMonthTitle(mk) {
+    var parts = mk.split("-");
+    var d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+    var text = d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  function nextMonthInfo() {
+    var now = new Date();
+    var firstNext = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    var days = new Date(firstNext.getFullYear(), firstNext.getMonth() + 1, 0).getDate();
+    var name = firstNext.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+    return {
+      days: days,
+      label: name.charAt(0).toUpperCase() + name.slice(1)
+    };
   }
 
   function fmtDisplayDate(key) {
@@ -100,15 +231,28 @@
     return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
   }
 
+  function fmtInputNum(n) {
+    if (!n) return "";
+    return String(Math.round(n * 100) / 100).replace(".", ",");
+  }
+
+  function toSafeNum(val) {
+    var n = typeof val === "number" ? val : parseNum(val);
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+
   function parseNum(raw) {
     if (raw === null || raw === undefined) return 0;
     var clean = String(raw).trim().replace(/\s+/g, "").replace(",", ".");
+    if (!clean) return 0;
+    if (!/^\d+(\.\d*)?$/.test(clean) && !/^\.\d+$/.test(clean)) return 0;
     var n = parseFloat(clean);
     return isFinite(n) && n > 0 ? n : 0;
   }
 
   function fmt(n) {
-    return n.toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + " DT";
+    var val = Math.abs(n) < 0.005 ? 0 : n;
+    return val.toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + " DT";
   }
 
   function sum(list, key) {
@@ -144,7 +288,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
       els.toast.classList.remove("show");
-    }, 2400);
+    }, 2600);
   }
 
   function setValue(el, text) {
@@ -155,31 +299,106 @@
     el.classList.add("pop");
   }
 
+  function syncDateUI() {
+    els.inDate.value = selectedDate;
+    var yk = yesterdayKey();
+    var tk = todayKey();
+    els.btnDateYesterday.classList.toggle("active", selectedDate === yk);
+    els.btnDateToday.classList.toggle("active", selectedDate === tk);
+    var isNightDefault = !editingId && new Date().getHours() < NIGHT_CUTOFF_HOUR && selectedDate === yk;
+    els.nightHint.classList.toggle("hidden", !isNightDefault);
+  }
+
+  function syncStatusUI() {
+    $$(".seg-btn", els.statusSelector).forEach(function (b) {
+      var active = b.dataset.status === currentStatus;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    els.statusSelector.dataset.status = currentStatus;
+
+    var isWork = currentStatus === "work";
+    els.fieldRecette.classList.toggle("hidden", !isWork);
+    els.fieldFuel.classList.toggle("hidden", !isWork);
+    els.resultsRow.classList.toggle("hidden", !isWork);
+    els.statusHint.classList.toggle("hidden", isWork);
+    els.statusHint.classList.remove("rest", "breakdown");
+
+    if (currentStatus === "rest") {
+      els.statusHint.classList.add("rest");
+      els.statusHint.textContent = "Journ\u00E9e de repos \u2014 aucune recette ni carburant \u00E0 saisir.";
+      els.labelPersonal.textContent = "D\u00E9penses Personnelles (optionnel)";
+    } else if (currentStatus === "breakdown") {
+      els.statusHint.classList.add("breakdown");
+      els.statusHint.textContent = "Journ\u00E9e de panne \u2014 aucune recette ni carburant \u00E0 saisir.";
+      els.labelPersonal.textContent = "D\u00E9penses Personnelles (optionnel)";
+    } else {
+      els.labelPersonal.textContent = "Mes D\u00E9penses Personnelles";
+    }
+
+    if (editingId) {
+      els.btnSave.textContent = "\u2713  METTRE \u00C0 JOUR LA JOURN\u00C9E";
+    } else if (currentStatus === "rest") {
+      els.btnSave.textContent = "\u2713  ENREGISTRER LE REPOS";
+    } else if (currentStatus === "breakdown") {
+      els.btnSave.textContent = "\u2713  ENREGISTRER LA PANNE";
+    } else {
+      els.btnSave.textContent = "\u2713  ENREGISTRER LA JOURN\u00C9E";
+    }
+  }
+
   function refreshLive() {
-    var recette = parseNum(els.inRecette.value);
-    var fuel = parseNum(els.inFuel.value);
+    var recette = currentStatus === "work" ? parseNum(els.inRecette.value) : 0;
+    var fuel = currentStatus === "work" ? parseNum(els.inFuel.value) : 0;
     var personal = parseNum(els.inPersonal.value);
     var r = compute(recette, fuel, personal);
     setValue(els.valNetPatron, fmt(r.netPatron));
     setValue(els.valNetChauffeur, fmt(r.netChauffeur));
+    els.cardNetPatron.classList.toggle("neg", r.netPatron < -0.004);
+    els.cardNetChauffeur.classList.toggle("neg", r.netChauffeur < -0.004);
   }
 
-  function handleSave() {
-    var recette = parseNum(els.inRecette.value);
-    if (currentStatus === "work" && recette <= 0) {
-      toast("\u26A0 Entrez d'abord votre recette totale", "warn");
-      els.inRecette.focus();
-      return;
+  function resetForm(keepDate) {
+    editingId = null;
+    els.editBanner.classList.add("hidden");
+    els.inRecette.value = "";
+    els.inFuel.value = "";
+    els.inPersonal.value = "";
+    if (!keepDate) {
+      selectedDate = defaultNightDateKey();
     }
-    var fuel = parseNum(els.inFuel.value);
+    syncDateUI();
+    syncStatusUI();
+    refreshLive();
+  }
+
+  function startEdit(entry) {
+    editingId = entry.id;
+    currentStatus = STATUS_META[entry.status] ? entry.status : "work";
+    selectedDate = entry.date;
+    els.inRecette.value = entry.status === "work" ? fmtInputNum(entry.recette) : "";
+    els.inFuel.value = entry.status === "work" ? fmtInputNum(entry.fuel) : "";
+    els.inPersonal.value = fmtInputNum(entry.personal);
+    els.editBannerText.textContent = "Modification : " + fmtDisplayDate(entry.date);
+    els.editBanner.classList.remove("hidden");
+    syncDateUI();
+    syncStatusUI();
+    refreshLive();
+    showScreen("screen-fast");
+    if (currentStatus === "work") {
+      els.inRecette.focus();
+    }
+  }
+
+  function buildPayload(id) {
+    var recette = currentStatus === "work" ? parseNum(els.inRecette.value) : 0;
+    var fuel = currentStatus === "work" ? parseNum(els.inFuel.value) : 0;
     var personal = parseNum(els.inPersonal.value);
     var r = compute(recette, fuel, personal);
-    var key = todayKey();
-    var meta = STATUS_META[currentStatus];
-    entries.push({
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
-      date: key,
-      label: fmtDisplayDate(key),
+    return {
+      id: id || makeId(),
+      date: selectedDate,
+      label: fmtDisplayDate(selectedDate),
       status: currentStatus,
       recette: recette,
       fuel: fuel,
@@ -188,18 +407,89 @@
       partPatron: r.partPatron,
       netPatron: r.netPatron,
       netChauffeur: r.netChauffeur
-    });
+    };
+  }
+
+  function commitSave(allowDuplicate) {
+    var recette = currentStatus === "work" ? parseNum(els.inRecette.value) : 0;
+    if (currentStatus === "work" && recette <= 0) {
+      toast("\u26A0 Entrez d'abord votre recette totale", "warn");
+      els.inRecette.focus();
+      return;
+    }
+
+    if (!selectedDate || !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate)) {
+      selectedDate = defaultNightDateKey();
+      syncDateUI();
+    }
+
+    if (!editingId && !allowDuplicate) {
+      var existing = entries.find(function (e) {
+        return e.date === selectedDate;
+      });
+      if (existing) {
+        openDupModal(existing);
+        return;
+      }
+    }
+
+    var meta = STATUS_META[currentStatus];
+    var wasEditing = Boolean(editingId);
+    var savedDate = selectedDate;
+
+    if (editingId) {
+      var idx = entries.findIndex(function (e) {
+        return e.id === editingId;
+      });
+      if (idx !== -1) {
+        entries[idx] = buildPayload(editingId);
+      } else {
+        entries.push(buildPayload());
+      }
+    } else {
+      entries.push(buildPayload());
+    }
+
     sortEntries();
-    persist();
+    if (!persist()) return;
+
+    viewMonth = savedDate.slice(0, 7);
     els.btnSave.classList.add("saved");
     setTimeout(function () {
       els.btnSave.classList.remove("saved");
     }, 700);
-    toast("\u2713 Journ\u00E9e " + (currentStatus === "work" ? "de travail" : meta.label.toLowerCase()) + " enregistr\u00E9e");
-    els.inRecette.value = "";
-    els.inFuel.value = "";
-    els.inPersonal.value = "";
-    refreshLive();
+
+    toast(
+      wasEditing
+        ? "\u2713 Journ\u00E9e mise \u00E0 jour"
+        : "\u2713 Journ\u00E9e " + (currentStatus === "work" ? "de travail" : meta.label.toLowerCase()) + " enregistr\u00E9e"
+    );
+
+    resetForm(false);
+    renderDashboard();
+    renderCopilot();
+  }
+
+  function handleSave() {
+    commitSave(false);
+  }
+
+  function openDupModal(existing) {
+    pendingDup = existing;
+    var meta = STATUS_META[existing.status] || STATUS_META.work;
+    var desc = meta.emoji + " " + meta.label + " le " + fmtDisplayDate(existing.date);
+    if (existing.status === "work") {
+      desc += " (Recette : " + fmt(existing.recette) + ", Mon net : " + fmt(existing.netChauffeur) + ")";
+    }
+    els.dupModalText.textContent =
+      "Une entr\u00E9e existe d\u00E9j\u00E0 : " + desc + ". Que voulez-vous faire ?";
+    els.dupModal.classList.remove("hidden");
+    els.btnDupEdit.focus();
+  }
+
+  function closeDupModal() {
+    pendingDup = null;
+    els.dupModal.classList.add("hidden");
   }
 
   var SCREEN_INDEX = { "screen-fast": 0, "screen-dash": 1, "screen-copilot": 2 };
@@ -211,44 +501,75 @@
       s.setAttribute("aria-hidden", on ? "false" : "true");
     });
     $$(".nav-btn").forEach(function (b) {
-      b.classList.toggle("active", b.dataset.screen === id);
+      var on = b.dataset.screen === id;
+      b.classList.toggle("active", on);
+      if (on) {
+        b.setAttribute("aria-current", "page");
+      } else {
+        b.removeAttribute("aria-current");
+      }
     });
     els.bottomNav.dataset.active = String(SCREEN_INDEX[id] || 0);
     if (id === "screen-dash") renderDashboard();
     if (id === "screen-copilot") renderCopilot();
   }
 
-  function entriesOfMonth() {
-    var mk = monthKey();
+  function entriesOfMonth(mk) {
     return entries.filter(function (e) {
       return String(e.date).indexOf(mk) === 0;
     });
   }
 
+  function uniqueDayCount(list, statusFilter) {
+    var seen = {};
+    var count = 0;
+    list.forEach(function (e) {
+      if (statusFilter && e.status !== statusFilter) return;
+      if (!seen[e.date]) {
+        seen[e.date] = true;
+        count++;
+      }
+    });
+    return count;
+  }
+
   function renderDashboard() {
-    var month = entriesOfMonth();
+    els.monthTitle.textContent = fmtMonthTitle(viewMonth);
+    els.btnNextMonth.disabled = viewMonth >= currentMonthKey();
+
+    var month = entriesOfMonth(viewMonth);
     var net = sum(month, "netChauffeur");
+    var netPatron = sum(month, "netPatron");
     var patron = sum(month, "partPatron");
     var fuel = sum(month, "fuel");
     var recette = sum(month, "recette");
+    var workEntries = month.filter(function (e) {
+      return e.status === "work";
+    }).length;
 
     setValue(els.monthNet, fmt(net));
-    var active = net > 0;
+    els.monthNet.classList.toggle("neg-text", net < -0.004);
+
+    var active = workEntries > 0;
     els.badgeActive.classList.toggle("on", active);
     els.badgeActive.textContent = active ? "\u2191 ACTIF" : "INACTIF";
     els.monthMeta.textContent =
       month.length === 0
-        ? "Enregistrez votre premi\u00E8re journ\u00E9e"
-        : month.length + " journ\u00E9e" + (month.length > 1 ? "s" : "") + " ce mois";
+        ? "Aucune journ\u00E9e ce mois"
+        : month.length + " entr\u00E9e" + (month.length > 1 ? "s" : "") +
+          " (" + workEntries + " de travail)";
+
+    setValue(els.monthNetPatron, fmt(netPatron));
+    els.monthNetPatron.classList.toggle("neg-text", netPatron < -0.004);
     setValue(els.monthPatron, fmt(patron));
     setValue(els.monthFuel, fmt(fuel));
     setValue(els.monthRecette, fmt(recette));
 
     var counts = { work: 0, rest: 0, breakdown: 0 };
-    entries.forEach(function (e) {
+    month.forEach(function (e) {
       if (counts[e.status] !== undefined) counts[e.status]++;
     });
-    var total = Math.max(1, entries.length);
+    var total = Math.max(1, month.length);
     els.barWork.style.width = ((counts.work / total) * 100).toFixed(1) + "%";
     els.barRest.style.width = ((counts.rest / total) * 100).toFixed(1) + "%";
     els.barBreakdown.style.width = ((counts.breakdown / total) * 100).toFixed(1) + "%";
@@ -256,58 +577,148 @@
     els.cntRest.textContent = counts.rest + " j";
     els.cntBreakdown.textContent = counts.breakdown + " j";
 
-    renderHistory();
+    var allDays = uniqueDayCount(entries);
+    els.allTimeMeta.textContent = allDays > 0 ? "Total : " + allDays + " j" : "";
+
+    renderHistory(month);
   }
 
-  function renderHistory() {
+  function addGridRow(grid, label, value, cls) {
+    var s = document.createElement("span");
+    s.textContent = label;
+    var b = document.createElement("b");
+    b.textContent = value;
+    if (cls) b.className = cls;
+    grid.appendChild(s);
+    grid.appendChild(b);
+  }
+
+  function clearConfirmState() {
+    clearTimeout(confirmTimer);
+    if (confirmCard) {
+      confirmCard.classList.remove("confirm");
+      var oldBtn = confirmCard.querySelector(".entry-del");
+      if (oldBtn) oldBtn.textContent = "\uD83D\uDDD1\uFE0F";
+    }
+    confirmId = null;
+    confirmCard = null;
+  }
+
+  function renderHistory(month) {
+    clearConfirmState();
     els.historyList.innerHTML = "";
-    if (entries.length === 0) {
+
+    els.historyCount.textContent = month.length > 0 ? month.length + " entr\u00E9e" + (month.length > 1 ? "s" : "") : "";
+
+    if (month.length === 0) {
       els.historyEmpty.style.display = "";
+      els.btnHistoryMore.classList.add("hidden");
       return;
     }
     els.historyEmpty.style.display = "none";
-    entries.forEach(function (entry, i) {
+
+    var visible = showAllHistory ? month : month.slice(0, HISTORY_PAGE_SIZE);
+    var hasMore = month.length > visible.length;
+    els.btnHistoryMore.classList.toggle("hidden", !hasMore);
+    if (hasMore) {
+      els.btnHistoryMore.textContent = "Voir tout (" + month.length + " entr\u00E9es)";
+    }
+
+    visible.forEach(function (entry, i) {
       var meta = STATUS_META[entry.status] || STATUS_META.work;
-      var label = entry.label || fmtDisplayDate(entry.date);
       var card = document.createElement("div");
       card.className = "entry";
       card.dataset.id = entry.id;
-      card.style.animationDelay = Math.min(i * 45, 400) + "ms";
-      card.innerHTML =
-        '<div class="entry-top">' +
-        '<div class="entry-date">' +
-        "<strong>" + label + "</strong>" +
-        '<span class="entry-status ' + meta.cls + '">' + meta.emoji + " " + meta.label + "</span>" +
-        "</div>" +
-        '<button type="button" class="entry-del" aria-label="Supprimer">\uD83D\uDDD1\uFE0F</button>' +
-        "</div>" +
-        '<div class="entry-grid">' +
-        "<span>Recette</span><b>" + fmt(entry.recette || 0) + "</b>" +
-        "<span>Part patron</span><b>" + fmt(entry.partPatron || 0) + "</b>" +
-        "<span>Carburant</span><b>" + fmt(entry.fuel || 0) + "</b>" +
-        '<span>Mon net</span><b class="cell-net">' + fmt(entry.netChauffeur || 0) + "</b>" +
-        "</div>";
-      card.querySelector(".entry-del").addEventListener("click", function () {
+      card.style.animationDelay = Math.min(i * 35, 320) + "ms";
+
+      var top = document.createElement("div");
+      top.className = "entry-top";
+
+      var dateBox = document.createElement("div");
+      dateBox.className = "entry-date";
+      var strong = document.createElement("strong");
+      strong.textContent = entry.label || fmtDisplayDate(entry.date);
+      var statusBadge = document.createElement("span");
+      statusBadge.className = "entry-status " + meta.cls;
+      statusBadge.textContent = meta.emoji + " " + meta.label;
+      dateBox.appendChild(strong);
+      dateBox.appendChild(statusBadge);
+
+      var actions = document.createElement("div");
+      actions.className = "entry-actions";
+      var editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "entry-btn entry-edit";
+      editBtn.setAttribute("aria-label", "Modifier la journ\u00E9e");
+      editBtn.textContent = "\u270F\uFE0F";
+      editBtn.addEventListener("click", function () {
+        startEdit(entry);
+      });
+
+      var delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "entry-btn entry-del";
+      delBtn.setAttribute("aria-label", "Supprimer la journ\u00E9e");
+      delBtn.textContent = "\uD83D\uDDD1\uFE0F";
+      delBtn.addEventListener("click", function () {
         handleDelete(entry.id, card);
       });
+
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
+      top.appendChild(dateBox);
+      top.appendChild(actions);
+
+      var grid = document.createElement("div");
+      grid.className = "entry-grid";
+
+      if (entry.status === "work") {
+        addGridRow(grid, "Recette", fmt(entry.recette || 0));
+        addGridRow(grid, "Part patron (2/3)", fmt(entry.partPatron || 0));
+        addGridRow(grid, "Carburant", fmt(entry.fuel || 0));
+        addGridRow(
+          grid,
+          "Net patron",
+          fmt(entry.netPatron || 0),
+          (entry.netPatron || 0) < -0.004 ? "neg-text" : "cell-patron"
+        );
+        if ((entry.personal || 0) > 0) {
+          addGridRow(grid, "D\u00E9penses perso", "\u2212" + fmt(entry.personal));
+        }
+        addGridRow(
+          grid,
+          "Mon net",
+          fmt(entry.netChauffeur || 0),
+          (entry.netChauffeur || 0) < -0.004 ? "neg-text" : "cell-net"
+        );
+      } else {
+        if ((entry.personal || 0) > 0) {
+          addGridRow(grid, "D\u00E9penses perso", "\u2212" + fmt(entry.personal));
+          addGridRow(grid, "Mon net", fmt(entry.netChauffeur || 0), "neg-text");
+        } else {
+          addGridRow(grid, "Bilan", "Aucune recette");
+        }
+      }
+
+      card.appendChild(top);
+      card.appendChild(grid);
       els.historyList.appendChild(card);
     });
   }
 
   function handleDelete(id, card) {
     if (confirmId === id) {
-      clearTimeout(confirmTimer);
-      confirmId = null;
+      clearConfirmState();
       ejectEntry(id, card);
       return;
     }
+    clearConfirmState();
     confirmId = id;
+    confirmCard = card;
     card.classList.add("confirm");
     card.querySelector(".entry-del").textContent = "\u2713 Supprimer";
     confirmTimer = setTimeout(function () {
-      card.classList.remove("confirm");
-      card.querySelector(".entry-del").textContent = "\uD83D\uDDD1\uFE0F";
-      confirmId = null;
+      clearConfirmState();
     }, 4000);
   }
 
@@ -323,27 +734,40 @@
       entries = entries.filter(function (e) {
         return e.id !== id;
       });
+      if (editingId === id) {
+        resetForm(false);
+      }
       persist();
       renderDashboard();
+      renderCopilot();
       toast("\uD83D\uDDD1\uFE0F Journ\u00E9e supprim\u00E9e", "warn");
-    }, 380);
+    }, 360);
   }
 
   function renderCopilot() {
     var workDays = entries.filter(function (e) {
       return e.status === "work";
     });
-    var avg =
-      workDays.length > 0
-        ? sum(workDays, "netChauffeur") / workDays.length
-        : 0;
+    var recent = workDays.slice(0, 30);
+    var avg = recent.length > 0 ? sum(recent, "netChauffeur") / recent.length : 0;
 
     setValue(els.avgDaily, fmt(avg));
+    els.avgDaily.classList.toggle("neg-text", avg < -0.004);
     els.avgSource.textContent =
-      workDays.length > 0
-        ? "Bas\u00E9 sur " + workDays.length + " journ\u00E9e" + (workDays.length > 1 ? "s" : "") + " de travail enregistr\u00E9e" + (workDays.length > 1 ? "s" : "")
-        : "Aucune journ\u00E9e de travail enregistr\u00E9e";
+      recent.length === 0
+        ? "Aucune journ\u00E9e de travail enregistr\u00E9e"
+        : recent.length === 1
+          ? "Bas\u00E9 sur 1 journ\u00E9e de travail"
+          : "Bas\u00E9 sur les " + recent.length + " derni\u00E8res journ\u00E9es de travail";
 
+    var nm = nextMonthInfo();
+    if (prefs.restDays + prefs.breakdownDays > nm.days) {
+      prefs.breakdownDays = Math.max(0, nm.days - prefs.restDays);
+      if (prefs.restDays > nm.days) prefs.restDays = nm.days;
+      persistPrefs();
+    }
+
+    els.forecastDaysInfo.textContent = nm.label + " (" + nm.days + " j)";
     els.cntRestDays.textContent = String(prefs.restDays);
     els.cntBreakdownDays.textContent = String(prefs.breakdownDays);
 
@@ -355,25 +779,159 @@
 
     els.forecastCard.classList.remove("hidden");
     els.forecastNotice.classList.add("hidden");
-    var workDaysForecast = Math.max(0, 30 - prefs.restDays - prefs.breakdownDays);
-    setValue(els.forecastValue, fmt(workDaysForecast * avg));
+    var workDaysForecast = Math.max(0, nm.days - prefs.restDays - prefs.breakdownDays);
+    var projected = workDaysForecast * avg;
+    els.forecastLabel.textContent = "REVENU PR\u00C9VU \u2014 " + nm.label.toUpperCase();
+    setValue(els.forecastValue, fmt(projected));
+    els.forecastValue.classList.toggle("neg-text", projected < -0.004);
     els.forecastMeta.textContent =
       "\u2248 " + workDaysForecast + " jours de travail \u00D7 " + fmt(avg);
   }
 
   function adjustCounter(key, dir) {
-    var next = Math.min(29, Math.max(0, (prefs[key] || 0) + dir));
+    var nm = nextMonthInfo();
+    var otherKey = key === "restDays" ? "breakdownDays" : "restDays";
+    var maxAllowed = Math.max(0, nm.days - (prefs[otherKey] || 0));
+    var next = Math.min(maxAllowed, Math.max(0, (prefs[key] || 0) + dir));
+    if (next === prefs[key] && dir > 0) {
+      toast("Maximum atteint (" + nm.days + " j en " + nm.label + ")", "warn");
+      return;
+    }
     prefs[key] = next;
     persistPrefs();
     renderCopilot();
   }
 
+  function exportJson() {
+    var payload = {
+      app: "TaxiDab",
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      prefs: prefs,
+      entries: entries
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "taxidab-sauvegarde-" + todayKey() + ".json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+    toast("\u2713 Sauvegarde JSON t\u00E9l\u00E9charg\u00E9e");
+  }
+
+  function importJson(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var parsed = JSON.parse(String(reader.result));
+        var list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.entries) ? parsed.entries : null);
+        if (!list) {
+          toast("\u26A0 Fichier invalide", "warn");
+          return;
+        }
+        var existingById = {};
+        entries.forEach(function (e) {
+          existingById[e.id] = true;
+        });
+        var added = 0;
+        list.forEach(function (raw) {
+          if (!raw || typeof raw !== "object" || typeof raw.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw.date)) {
+            return;
+          }
+          var norm = normalizeEntry(raw);
+          if (!existingById[norm.id]) {
+            entries.push(norm);
+            existingById[norm.id] = true;
+            added++;
+          }
+        });
+        if (parsed && parsed.prefs && typeof parsed.prefs === "object") {
+          prefs.restDays = Math.max(0, Math.min(31, parseInt(parsed.prefs.restDays, 10) || prefs.restDays));
+          prefs.breakdownDays = Math.max(0, Math.min(31, parseInt(parsed.prefs.breakdownDays, 10) || prefs.breakdownDays));
+          persistPrefs();
+        }
+        sortEntries();
+        persist();
+        renderDashboard();
+        renderCopilot();
+        toast("\u2713 Import termin\u00E9 : " + added + " ajout\u00E9e" + (added > 1 ? "s" : ""));
+      } catch (e) {
+        toast("\u26A0 Impossible de lire ce fichier JSON", "warn");
+      } finally {
+        els.inImport.value = "";
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function shareMonthSummary() {
+    var month = entriesOfMonth(viewMonth);
+    if (month.length === 0) {
+      toast("\u26A0 Aucune journ\u00E9e \u00E0 partager ce mois", "warn");
+      return;
+    }
+    var title = fmtMonthTitle(viewMonth);
+    var workCount = month.filter(function (e) { return e.status === "work"; }).length;
+    var restCount = month.filter(function (e) { return e.status === "rest"; }).length;
+    var brkCount = month.filter(function (e) { return e.status === "breakdown"; }).length;
+    var text =
+      "\uD83D\uDE95 TaxiDab \u2014 Bilan " + title + "\n" +
+      "\u2022 Travail : " + workCount + " j | Repos : " + restCount + " j | Panne : " + brkCount + " j\n" +
+      "\u2022 Recette totale : " + fmt(sum(month, "recette")) + "\n" +
+      "\u2022 Part patron (2/3) : " + fmt(sum(month, "partPatron")) + "\n" +
+      "\u2022 Carburant : " + fmt(sum(month, "fuel")) + "\n" +
+      "\u2022 Net patron : " + fmt(sum(month, "netPatron")) + "\n" +
+      "\u2022 Mon net : " + fmt(sum(month, "netChauffeur"));
+
+    if (navigator.share) {
+      navigator.share({ title: "TaxiDab — " + title, text: text }).catch(function () {});
+      return;
+    }
+    var waUrl = "https://wa.me/?text=" + encodeURIComponent(text);
+    window.open(waUrl, "_blank", "noopener");
+  }
+
   function bindEvents() {
-    [els.inRecette, els.inFuel, els.inPersonal].forEach(function (input) {
+    [els.inRecette, els.inFuel, els.inPersonal].forEach(function (input, idx, list) {
       input.addEventListener("input", refreshLive);
       input.addEventListener("keydown", function (e) {
-        if (e.key === "Enter") handleSave();
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        if (idx < list.length - 1 && !list[idx + 1].closest(".field").classList.contains("hidden")) {
+          list[idx + 1].focus();
+        } else {
+          handleSave();
+        }
       });
+    });
+
+    els.btnDateYesterday.addEventListener("click", function () {
+      selectedDate = yesterdayKey();
+      syncDateUI();
+    });
+
+    els.btnDateToday.addEventListener("click", function () {
+      selectedDate = todayKey();
+      syncDateUI();
+    });
+
+    els.inDate.addEventListener("change", function () {
+      if (els.inDate.value) {
+        selectedDate = els.inDate.value;
+        syncDateUI();
+      }
+    });
+
+    els.btnCancelEdit.addEventListener("click", function () {
+      currentStatus = "work";
+      resetForm(false);
+      toast("Modification annul\u00E9e");
     });
 
     els.btnSave.addEventListener("click", handleSave);
@@ -382,10 +940,8 @@
       btn.addEventListener("click", function () {
         if (currentStatus === btn.dataset.status) return;
         currentStatus = btn.dataset.status;
-        $$(".seg-btn", els.statusSelector).forEach(function (b) {
-          b.classList.toggle("active", b === btn);
-        });
-        els.statusSelector.dataset.status = currentStatus;
+        syncStatusUI();
+        refreshLive();
         var meta = STATUS_META[currentStatus];
         toast(meta.emoji + " Mode " + meta.label);
       });
@@ -397,10 +953,55 @@
       });
     });
 
+    els.btnPrevMonth.addEventListener("click", function () {
+      viewMonth = shiftMonthKey(viewMonth, -1);
+      showAllHistory = false;
+      renderDashboard();
+    });
+
+    els.btnNextMonth.addEventListener("click", function () {
+      var next = shiftMonthKey(viewMonth, 1);
+      if (next <= currentMonthKey()) {
+        viewMonth = next;
+        showAllHistory = false;
+        renderDashboard();
+      }
+    });
+
+    els.btnHistoryMore.addEventListener("click", function () {
+      showAllHistory = true;
+      renderHistory(entriesOfMonth(viewMonth));
+    });
+
+    els.btnShare.addEventListener("click", shareMonthSummary);
+    els.btnExport.addEventListener("click", exportJson);
+    els.btnImport.addEventListener("click", function () {
+      els.inImport.click();
+    });
+    els.inImport.addEventListener("change", function () {
+      importJson(els.inImport.files && els.inImport.files[0]);
+    });
+
     $$(".counter-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {
         adjustCounter(btn.dataset.key, parseInt(btn.dataset.dir, 10));
       });
+    });
+
+    els.btnDupEdit.addEventListener("click", function () {
+      var target = pendingDup;
+      closeDupModal();
+      if (target) startEdit(target);
+    });
+
+    els.btnDupAdd.addEventListener("click", function () {
+      closeDupModal();
+      commitSave(true);
+    });
+
+    els.btnDupCancel.addEventListener("click", closeDupModal);
+    els.dupModal.addEventListener("click", function (e) {
+      if (e.target === els.dupModal) closeDupModal();
     });
   }
 
@@ -408,16 +1009,28 @@
     sortEntries();
     var d = new Date();
     var week = d.toLocaleDateString("fr-FR", { weekday: "long" });
-    els.headerDate.textContent =
-      week.charAt(0).toUpperCase() +
-      week.slice(1) +
-      d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    var rest = d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+    els.headerDate.textContent = week.charAt(0).toUpperCase() + week.slice(1) + " " + rest;
+
+    syncDateUI();
+    syncStatusUI();
     bindEvents();
     refreshLive();
     renderDashboard();
     renderCopilot();
+
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(function () {});
+    }
+
     if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
+      var hadController = Boolean(navigator.serviceWorker.controller);
       navigator.serviceWorker.register("service-worker.js").catch(function () {});
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        if (hadController) {
+          toast("\u2728 Nouvelle version pr\u00EAte \u2014 rechargez l'app");
+        }
+      });
     }
   }
 

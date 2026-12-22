@@ -7,8 +7,11 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TaxiDab">
   <meta name="description" content="TaxiDab — Carnet personnel de revenus pour chauffeur de taxi de nuit. 100% hors-ligne.">
   <title>TaxiDab — Carnet de Route</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -38,45 +41,63 @@
     <main id="screens">
 
       <section class="screen active" id="screen-fast" aria-label="Enregistrement rapide" aria-hidden="false">
+        <div class="edit-banner hidden" id="editBanner" role="status">
+          <span id="editBannerText">Modification en cours</span>
+          <button type="button" class="edit-cancel" id="btnCancelEdit">Annuler</button>
+        </div>
+
         <div class="segmented" id="statusSelector" data-status="work" role="tablist" aria-label="Statut du jour">
           <span class="seg-thumb" aria-hidden="true"></span>
-          <button type="button" class="seg-btn active" data-status="work" role="tab">&#128661; Travail</button>
-          <button type="button" class="seg-btn" data-status="rest" role="tab">&#127769; Repos</button>
-          <button type="button" class="seg-btn" data-status="breakdown" role="tab">&#128295; Panne</button>
+          <button type="button" class="seg-btn active" data-status="work" role="tab" aria-selected="true">&#128661; Travail</button>
+          <button type="button" class="seg-btn" data-status="rest" role="tab" aria-selected="false">&#127769; Repos</button>
+          <button type="button" class="seg-btn" data-status="breakdown" role="tab" aria-selected="false">&#128295; Panne</button>
         </div>
 
         <div class="card form-card">
-          <div class="card-title">La journ&eacute;e d'aujourd'hui</div>
-          <label class="field">
+          <div class="date-row">
+            <div class="date-label-group">
+              <span class="card-title date-title">Date de la journ&eacute;e</span>
+              <span class="night-hint hidden" id="nightHint">Avant 8h : nuit d'hier</span>
+            </div>
+            <div class="date-controls">
+              <button type="button" class="chip-btn" id="btnDateYesterday">Hier</button>
+              <button type="button" class="chip-btn" id="btnDateToday">Auj.</button>
+              <input id="inDate" class="date-input" type="date" aria-label="Choisir la date">
+            </div>
+          </div>
+
+          <div class="status-hint hidden" id="statusHint"></div>
+
+          <label class="field" id="fieldRecette">
             <span class="field-label">Recette Totale</span>
             <div class="input-wrap">
-              <input id="inRecette" type="text" inputmode="decimal" autocomplete="off" placeholder="0">
+              <input id="inRecette" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="0">
               <span class="input-suffix">DT</span>
             </div>
           </label>
-          <label class="field">
+          <label class="field" id="fieldFuel">
             <span class="field-label">D&eacute;penses Carburant</span>
             <div class="input-wrap">
-              <input id="inFuel" type="text" inputmode="decimal" autocomplete="off" placeholder="0">
+              <input id="inFuel" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="0">
               <span class="input-suffix">DT</span>
             </div>
           </label>
-          <label class="field">
-            <span class="field-label">Mes D&eacute;penses Personnelles</span>
+          <label class="field" id="fieldPersonal">
+            <span class="field-label" id="labelPersonal">Mes D&eacute;penses Personnelles</span>
             <div class="input-wrap">
-              <input id="inPersonal" type="text" inputmode="decimal" autocomplete="off" placeholder="0">
+              <input id="inPersonal" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="0">
               <span class="input-suffix">DT</span>
             </div>
           </label>
         </div>
 
-        <div class="results-row">
-          <div class="card hero-card hero-yellow">
+        <div class="results-row" id="resultsRow">
+          <div class="card hero-card hero-yellow" id="cardNetPatron">
             <span class="hero-label">NET PATRON</span>
             <span class="hero-value" id="valNetPatron">0 DT</span>
             <span class="hero-sub">Part patron &#8722; carburant</span>
           </div>
-          <div class="card hero-card hero-green">
+          <div class="card hero-card hero-green" id="cardNetChauffeur">
             <span class="hero-label">MON NET</span>
             <span class="hero-value" id="valNetChauffeur">0 DT</span>
             <span class="hero-sub">Ma part &#8722; d&eacute;p. perso</span>
@@ -87,25 +108,36 @@
       </section>
 
       <section class="screen" id="screen-dash" aria-label="Tableau de bord" aria-hidden="true">
+        <div class="month-nav" aria-label="Choisir le mois">
+          <button type="button" class="month-btn" id="btnPrevMonth" aria-label="Mois pr&eacute;c&eacute;dent">&lsaquo;</button>
+          <span class="month-title" id="monthTitle"></span>
+          <button type="button" class="month-btn" id="btnNextMonth" aria-label="Mois suivant">&rsaquo;</button>
+        </div>
+
         <div class="card hero-metric">
           <div class="metric-top">
             <span class="metric-label">MON GAIN NET DU MOIS</span>
             <span class="badge" id="badgeActive">INACTIF</span>
           </div>
           <div class="metric-value" id="monthNet">0 DT</div>
-          <div class="metric-sub" id="monthMeta">&Agrave; venir</div>
+          <div class="metric-sub" id="monthMeta">Enregistrez votre premi&egrave;re journ&eacute;e</div>
         </div>
 
-        <div class="widgets-row">
+        <div class="widgets-grid">
+          <div class="card widget widget-accent">
+            <span class="widget-label">Net Patron</span>
+            <span class="widget-value" id="monthNetPatron">0 DT</span>
+            <span class="widget-sub">part &#8722; carburant</span>
+          </div>
           <div class="card widget">
             <span class="widget-label">Part Patron</span>
             <span class="widget-value" id="monthPatron">0 DT</span>
-            <span class="widget-sub">ce mois</span>
+            <span class="widget-sub">brut 2/3</span>
           </div>
           <div class="card widget">
-            <span class="widget-label">Frais Carburant</span>
+            <span class="widget-label">Carburant</span>
             <span class="widget-value" id="monthFuel">0 DT</span>
-            <span class="widget-sub">ce mois</span>
+            <span class="widget-sub">d&eacute;penses</span>
           </div>
           <div class="card widget">
             <span class="widget-label">Recette Totale</span>
@@ -115,7 +147,10 @@
         </div>
 
         <div class="card">
-          <div class="card-title">Statistiques de Vie</div>
+          <div class="card-title-row">
+            <span class="card-title">Statistiques du mois</span>
+            <span class="card-title-meta" id="allTimeMeta"></span>
+          </div>
           <div class="stat-row">
             <span class="stat-name">&#128661; Travail</span>
             <div class="bar"><div class="bar-fill fill-work" id="barWork"></div></div>
@@ -134,13 +169,28 @@
         </div>
 
         <div class="card history-card">
-          <div class="card-title">Historique des journ&eacute;es</div>
+          <div class="card-title-row">
+            <span class="card-title">Historique du mois</span>
+            <span class="card-title-meta" id="historyCount"></span>
+          </div>
           <div id="historyList"></div>
+          <button type="button" class="more-btn hidden" id="btnHistoryMore">Voir tout l'historique du mois</button>
           <div id="historyEmpty" class="empty-state">
             <span class="empty-icon">&#128467;</span>
-            <p>Aucune journ&eacute;e enregistr&eacute;e pour l'instant.</p>
-            <p class="empty-sub">Enregistrez votre premi&egrave;re journ&eacute;e via &#9889; Fast Log.</p>
+            <p>Aucune journ&eacute;e enregistr&eacute;e pour ce mois.</p>
+            <p class="empty-sub">Enregistrez une journ&eacute;e via &#9889; Fast Log.</p>
           </div>
+        </div>
+
+        <div class="card backup-card">
+          <div class="card-title">Sauvegarde &amp; Partage</div>
+          <button type="button" class="sec-btn sec-btn-wa" id="btnShare">&#128228;&nbsp; Envoyer le bilan du mois (WhatsApp)</button>
+          <div class="backup-row">
+            <button type="button" class="sec-btn" id="btnExport">&#11015;&nbsp; Exporter JSON</button>
+            <button type="button" class="sec-btn" id="btnImport">&#11014;&nbsp; Importer JSON</button>
+            <input type="file" id="inImport" accept="application/json,.json" hidden>
+          </div>
+          <p class="backup-sub">Pensez &agrave; exporter vos donn&eacute;es de temps en temps pour ne jamais perdre vos comptes.</p>
         </div>
       </section>
 
@@ -163,7 +213,10 @@
         </div>
 
         <div class="card">
-          <div class="card-title">R&eacute;glages de pr&eacute;vision</div>
+          <div class="card-title-row">
+            <span class="card-title">R&eacute;glages de pr&eacute;vision</span>
+            <span class="card-title-meta" id="forecastDaysInfo"></span>
+          </div>
           <div class="counter-row">
             <span class="counter-name">&#127769; Jours de repos</span>
             <div class="counter">
@@ -183,13 +236,13 @@
         </div>
 
         <div class="card forecast-card" id="forecastCard">
-          <span class="metric-label">REVENU PR&Eacute;VU DU MOIS PROCHAIN</span>
+          <span class="metric-label" id="forecastLabel">REVENU PR&Eacute;VU DU MOIS PROCHAIN</span>
           <div class="forecast-value" id="forecastValue">0 DT</div>
           <div class="metric-sub" id="forecastMeta"></div>
         </div>
 
         <div class="notice hidden" id="forecastNotice">
-          Pas assez de donn&eacute;es pour une pr&eacute;vision fiable. Continuez &agrave; enregistrer vos journ&eacute;es.
+          Pas assez de donn&eacute;es pour une pr&eacute;vision fiable. Continuez &agrave; enregistrer vos journ&eacute;es (min. 3 jours de travail).
         </div>
       </section>
 
@@ -197,7 +250,7 @@
 
     <nav id="bottomNav" data-active="0" aria-label="Navigation principale">
       <span class="nav-pill" aria-hidden="true"></span>
-      <button type="button" class="nav-btn active" data-screen="screen-fast">
+      <button type="button" class="nav-btn active" data-screen="screen-fast" aria-current="page">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z"/>
         </svg>
@@ -217,6 +270,18 @@
         <span>AI Copilot</span>
       </button>
     </nav>
+
+    <div class="modal-backdrop hidden" id="dupModal" role="dialog" aria-modal="true" aria-labelledby="dupModalTitle">
+      <div class="modal-card">
+        <h3 id="dupModalTitle">Journ&eacute;e d&eacute;j&agrave; enregistr&eacute;e</h3>
+        <p id="dupModalText"></p>
+        <div class="modal-actions">
+          <button type="button" class="cta modal-btn-primary" id="btnDupEdit">Modifier l'existante</button>
+          <button type="button" class="sec-btn" id="btnDupAdd">Ajouter en plus (2&#7497; shift)</button>
+          <button type="button" class="modal-btn-cancel" id="btnDupCancel">Annuler</button>
+        </div>
+      </div>
+    </div>
 
     <div id="toast" role="status" aria-live="polite"></div>
 
