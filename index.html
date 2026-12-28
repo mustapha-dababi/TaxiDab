@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <div id="app">
@@ -36,8 +36,9 @@
         </div>
       </div>
       <button type="button" class="brand-badge live-tariff-badge" id="headerTariffBtn" aria-label="Ouvrir les r&eacute;glages de majoration">
-        <span id="headerTariffLabel">NIGHT</span>
+        <span class="badge-label" id="headerTariffLabel">NIGHT</span>
         <span class="badge-clock" id="headerClock">--:--</span>
+        <span class="badge-gear" aria-hidden="true">&#9881;</span>
       </button>
     </header>
 
@@ -396,6 +397,6 @@
     <div id="toast" role="status" aria-live="polite"></div>
 
   </div>
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
