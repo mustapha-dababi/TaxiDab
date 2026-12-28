@@ -1316,6 +1316,447 @@ input {
   background: rgba(255, 216, 0, 0.3);
 }
 
+/* Live header tariff badge + clock */
+.live-tariff-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.25s ease, background 0.25s ease, color 0.25s ease;
+}
+
+.live-tariff-badge:active {
+  transform: scale(0.94);
+}
+
+.live-tariff-badge.is-day {
+  color: #93C5FD;
+  border-color: rgba(59, 130, 246, 0.38);
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.live-tariff-badge.is-off {
+  color: var(--muted);
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.badge-clock {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  opacity: 0.9;
+  padding-left: 7px;
+  border-left: 1px solid currentColor;
+}
+
+/* Tariff & Ride calculator card */
+.tariff-card {
+  padding: 14px 16px;
+  border-color: rgba(255, 216, 0, 0.22);
+  background: linear-gradient(180deg, rgba(255, 216, 0, 0.05), rgba(255, 255, 255, 0.008)), var(--card);
+}
+
+.tariff-card.is-day {
+  border-color: rgba(59, 130, 246, 0.25);
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.06), rgba(255, 255, 255, 0.008)), var(--card);
+}
+
+.tariff-card.is-off {
+  border-color: var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0.005)), var(--card);
+}
+
+.tariff-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tariff-status-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tariff-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--accent);
+  box-shadow: 0 0 12px rgba(255, 216, 0, 0.8);
+}
+
+.tariff-card.is-day .tariff-dot {
+  background: var(--info);
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.7);
+}
+
+.tariff-card.is-off .tariff-dot {
+  background: var(--muted);
+  box-shadow: none;
+}
+
+.tariff-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.tariff-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tariff-cfg-btn {
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.tariff-cfg-btn:active {
+  transform: scale(0.94);
+}
+
+.tariff-actions {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.tariff-toggle-calc {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent-soft);
+  padding: 4px 2px;
+}
+
+.tariff-card.is-day .tariff-toggle-calc {
+  color: #93C5FD;
+}
+
+.tariff-card.is-off .tariff-toggle-calc {
+  color: var(--muted);
+}
+
+.tariff-toggle-calc .chev {
+  transition: transform 0.25s ease;
+  font-size: 14px;
+}
+
+.tariff-toggle-calc[aria-expanded="true"] .chev {
+  transform: rotate(180deg);
+}
+
+.ride-calc {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.calc-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.calc-field {
+  display: block;
+}
+
+.calc-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 0 0 6px 2px;
+}
+
+.input-wrap-sm input {
+  padding: 11px 42px 11px 12px;
+  font-size: 15px;
+  border-radius: 14px;
+}
+
+.input-wrap-sm .input-suffix {
+  right: 12px;
+  font-size: 12.5px;
+}
+
+.calc-time-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calc-time-wrap input[type="time"],
+.modal-time-input {
+  width: 100%;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 10px 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  color-scheme: dark;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.calc-time-wrap input[type="time"]:focus,
+.modal-time-input:focus {
+  outline: none;
+  border-color: rgba(255, 216, 0, 0.6);
+  box-shadow: 0 0 0 3px rgba(255, 216, 0, 0.12);
+}
+
+.calc-now-btn {
+  flex-shrink: 0;
+  padding: 10px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--accent);
+  background: rgba(255, 216, 0, 0.12);
+  border: 1px solid rgba(255, 216, 0, 0.3);
+}
+
+.calc-now-btn:active {
+  transform: scale(0.92);
+}
+
+.calc-results {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.calc-pill {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+  transition: border-color 0.25s ease, background 0.25s ease;
+}
+
+.calc-pill-lbl {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.calc-pill strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.calc-pill.is-active {
+  border-color: rgba(59, 130, 246, 0.55);
+  background: rgba(59, 130, 246, 0.14);
+}
+
+.calc-pill-night.is-active {
+  border-color: rgba(255, 216, 0, 0.55);
+  background: rgba(255, 216, 0, 0.12);
+}
+
+.calc-pill-night.is-active strong {
+  color: var(--accent);
+}
+
+.calc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.calc-active-note {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.calc-add-btn {
+  flex-shrink: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #6EE7B7;
+}
+
+.calc-add-btn:active {
+  transform: scale(0.95);
+}
+
+/* Optional base-day surcharge toggle under Recette */
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.field-label-row .field-label,
+.field-label-row .calc-label {
+  margin-bottom: 0;
+}
+
+.field-meta {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.surcharge-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 216, 0, 0.06);
+  border: 1px solid rgba(255, 216, 0, 0.22);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-soft);
+  cursor: pointer;
+}
+
+.surcharge-check input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+/* History entry tariff tag */
+.entry-tariff {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 99px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-tariff.tf-night {
+  background: rgba(255, 216, 0, 0.1);
+  color: var(--accent-soft);
+  border: 1px solid rgba(255, 216, 0, 0.25);
+}
+
+.entry-tariff.tf-day {
+  background: rgba(59, 130, 246, 0.1);
+  color: #93C5FD;
+  border: 1px solid rgba(59, 130, 246, 0.25);
+}
+
+/* Surcharge settings modal */
+.modal-sub {
+  margin-bottom: 14px !important;
+  font-size: 12.5px !important;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13.5px;
+  font-weight: 700;
+  margin-bottom: 14px;
+  cursor: pointer;
+}
+
+.switch-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.time-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.time-grid.is-disabled,
+.ratio-field.is-disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.ratio-field {
+  margin-bottom: 14px;
+}
+
+.ratio-preview {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.preset-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.preset-btn {
+  padding: 7px 6px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.surcharge-example {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.25);
+  color: #BFDBFE;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-bottom: 16px;
+}
+
+.surcharge-example strong {
+  color: var(--text);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

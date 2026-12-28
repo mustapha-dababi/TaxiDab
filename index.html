@@ -35,7 +35,10 @@
           <p id="headerDate"></p>
         </div>
       </div>
-      <span class="brand-badge">NIGHT</span>
+      <button type="button" class="brand-badge live-tariff-badge" id="headerTariffBtn" aria-label="Ouvrir les r&eacute;glages de majoration">
+        <span id="headerTariffLabel">NIGHT</span>
+        <span class="badge-clock" id="headerClock">--:--</span>
+      </button>
     </header>
 
     <main id="screens">
@@ -51,6 +54,57 @@
           <button type="button" class="seg-btn active" data-status="work" role="tab" aria-selected="true">&#128661; Travail</button>
           <button type="button" class="seg-btn" data-status="rest" role="tab" aria-selected="false">&#127769; Repos</button>
           <button type="button" class="seg-btn" data-status="breakdown" role="tab" aria-selected="false">&#128295; Panne</button>
+        </div>
+
+        <div class="card tariff-card" id="tariffCard">
+          <div class="tariff-top">
+            <div class="tariff-status-group">
+              <span class="tariff-dot" id="tariffDot" aria-hidden="true"></span>
+              <div>
+                <div class="tariff-title" id="tariffTitle">Tarif jour</div>
+                <div class="tariff-sub" id="tariffSub">21:00 &rarr; 05:00 &middot; &times;1,5 (+50%)</div>
+              </div>
+            </div>
+            <button type="button" class="tariff-cfg-btn" id="btnOpenSurcharge" aria-label="R&eacute;gler la majoration">&#9881;&nbsp; R&eacute;gler</button>
+          </div>
+          <div class="tariff-actions">
+            <button type="button" class="tariff-toggle-calc" id="btnToggleCalc" aria-expanded="false" aria-controls="rideCalcPanel">
+              &#128662; Prix d'une course (jour / nuit)
+              <span class="chev" aria-hidden="true">&#9662;</span>
+            </button>
+          </div>
+          <div class="ride-calc hidden" id="rideCalcPanel">
+            <div class="calc-row">
+              <label class="calc-field">
+                <span class="calc-label">Prix de base (jour)</span>
+                <div class="input-wrap input-wrap-sm">
+                  <input id="inRideBase" type="text" inputmode="decimal" autocomplete="off" placeholder="0">
+                  <span class="input-suffix">DT</span>
+                </div>
+              </label>
+              <label class="calc-field calc-field-time">
+                <span class="calc-label">Heure course</span>
+                <div class="calc-time-wrap">
+                  <input id="inRideTime" type="time" aria-label="Heure de la course">
+                  <button type="button" class="calc-now-btn" id="btnRideNow" title="Utiliser l'heure actuelle">Auj.</button>
+                </div>
+              </label>
+            </div>
+            <div class="calc-results">
+              <div class="calc-pill" id="pillRideDay">
+                <span class="calc-pill-lbl">&#9728;&#65039; Jour</span>
+                <strong id="valRideDay">0 DT</strong>
+              </div>
+              <div class="calc-pill calc-pill-night" id="pillRideNight">
+                <span class="calc-pill-lbl" id="lblRideNight">&#127769; Nuit (+50%)</span>
+                <strong id="valRideNight">0 DT</strong>
+              </div>
+            </div>
+            <div class="calc-footer">
+              <span class="calc-active-note" id="rideActiveNote"></span>
+              <button type="button" class="calc-add-btn" id="btnAddRide">+ Ajouter &agrave; la recette</button>
+            </div>
+          </div>
         </div>
 
         <div class="card form-card">
@@ -69,11 +123,18 @@
           <div class="status-hint hidden" id="statusHint"></div>
 
           <label class="field" id="fieldRecette">
-            <span class="field-label">Recette Totale</span>
+            <span class="field-label-row">
+              <span class="field-label">Recette Totale</span>
+              <span class="field-meta" id="recetteEffectiveNote"></span>
+            </span>
             <div class="input-wrap">
               <input id="inRecette" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="0">
               <span class="input-suffix">DT</span>
             </div>
+          </label>
+          <label class="surcharge-check hidden" id="wrapApplySurcharge">
+            <input type="checkbox" id="chkApplySurcharge">
+            <span id="lblApplySurcharge">Saisie en tarif jour &rarr; appliquer la majoration (&times;1,5)</span>
           </label>
           <label class="field" id="fieldFuel">
             <span class="field-label">D&eacute;penses Carburant</span>
@@ -279,6 +340,55 @@
           <button type="button" class="cta modal-btn-primary" id="btnDupEdit">Modifier l'existante</button>
           <button type="button" class="sec-btn" id="btnDupAdd">Ajouter en plus (2&#7497; shift)</button>
           <button type="button" class="modal-btn-cancel" id="btnDupCancel">Annuler</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-backdrop hidden" id="surchargeModal" role="dialog" aria-modal="true" aria-labelledby="surchargeModalTitle">
+      <div class="modal-card">
+        <h3 id="surchargeModalTitle">R&eacute;glages de majoration</h3>
+        <p class="modal-sub">D&eacute;finissez la plage horaire (jour / nuit) et le coefficient multiplicateur appliqu&eacute; au prix d'une course.</p>
+
+        <label class="switch-row">
+          <span>Majoration activ&eacute;e</span>
+          <input type="checkbox" id="chkSurchargeEnabled" checked>
+        </label>
+
+        <div class="time-grid" id="surchargeFields">
+          <label class="calc-field">
+            <span class="calc-label">D&eacute;but majoration</span>
+            <input id="inSurchargeStart" class="modal-time-input" type="time" value="21:00">
+          </label>
+          <label class="calc-field">
+            <span class="calc-label">Fin majoration</span>
+            <input id="inSurchargeEnd" class="modal-time-input" type="time" value="05:00">
+          </label>
+        </div>
+
+        <label class="calc-field ratio-field" id="surchargeRatioWrap">
+          <span class="field-label-row">
+            <span class="calc-label">Ratio de majoration</span>
+            <span class="ratio-preview" id="ratioPreview">&times;1,50 (+50%)</span>
+          </span>
+          <div class="input-wrap input-wrap-sm">
+            <input id="inSurchargeRatio" type="text" inputmode="decimal" autocomplete="off" value="1,5" placeholder="1,5">
+            <span class="input-suffix">&times;</span>
+          </div>
+          <div class="preset-row">
+            <button type="button" class="chip-btn preset-btn" data-ratio="1.25">&times;1,25 (+25%)</button>
+            <button type="button" class="chip-btn preset-btn" data-ratio="1.5">&times;1,5 (+50%)</button>
+            <button type="button" class="chip-btn preset-btn" data-ratio="1.75">&times;1,75 (+75%)</button>
+            <button type="button" class="chip-btn preset-btn" data-ratio="2">&times;2 (+100%)</button>
+          </div>
+        </label>
+
+        <div class="surcharge-example" id="surchargeExample">
+          Exemple : une course de <strong>10 DT</strong> co&ucirc;te <strong>15 DT</strong> pendant la majoration.
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="cta modal-btn-primary" id="btnSaveSurcharge">&#10003;&nbsp; Enregistrer</button>
+          <button type="button" class="modal-btn-cancel" id="btnCloseSurcharge">Fermer</button>
         </div>
       </div>
     </div>
