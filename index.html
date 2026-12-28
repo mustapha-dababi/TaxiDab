@@ -13,7 +13,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <div id="app">
@@ -86,7 +86,7 @@
                 <span class="calc-label">Heure course</span>
                 <div class="calc-time-wrap">
                   <input id="inRideTime" type="time" aria-label="Heure de la course">
-                  <button type="button" class="calc-now-btn" id="btnRideNow" title="Utiliser l'heure actuelle">Auj.</button>
+                  <button type="button" class="calc-now-btn" id="btnRideNow" title="Utiliser l'heure actuelle">Mnt.</button>
                 </div>
               </label>
             </div>
@@ -365,11 +365,11 @@
           </label>
         </div>
 
-        <label class="calc-field ratio-field" id="surchargeRatioWrap">
-          <span class="field-label-row">
-            <span class="calc-label">Ratio de majoration</span>
+        <div class="calc-field ratio-field" id="surchargeRatioWrap">
+          <div class="field-label-row">
+            <label class="calc-label" for="inSurchargeRatio">Ratio de majoration</label>
             <span class="ratio-preview" id="ratioPreview">&times;1,50 (+50%)</span>
-          </span>
+          </div>
           <div class="input-wrap input-wrap-sm">
             <input id="inSurchargeRatio" type="text" inputmode="decimal" autocomplete="off" value="1,5" placeholder="1,5">
             <span class="input-suffix">&times;</span>
@@ -380,7 +380,7 @@
             <button type="button" class="chip-btn preset-btn" data-ratio="1.75">&times;1,75 (+75%)</button>
             <button type="button" class="chip-btn preset-btn" data-ratio="2">&times;2 (+100%)</button>
           </div>
-        </label>
+        </div>
 
         <div class="surcharge-example" id="surchargeExample">
           Exemple : une course de <strong>10 DT</strong> co&ucirc;te <strong>15 DT</strong> pendant la majoration.
@@ -396,6 +396,6 @@
     <div id="toast" role="status" aria-live="polite"></div>
 
   </div>
-  <script src="app.js"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

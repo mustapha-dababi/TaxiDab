@@ -1752,10 +1752,20 @@
 
     if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
       var hadController = Boolean(navigator.serviceWorker.controller);
-      navigator.serviceWorker.register("service-worker.js").catch(function () {});
+      var reloadingForSw = false;
+      navigator.serviceWorker.register("service-worker.js").then(function (reg) {
+        if (reg && reg.update) {
+          document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "visible") {
+              reg.update().catch(function () {});
+            }
+          });
+        }
+      }).catch(function () {});
       navigator.serviceWorker.addEventListener("controllerchange", function () {
-        if (hadController) {
-          toast("\u2728 Nouvelle version pr\u00EAte \u2014 rechargez l'app");
+        if (hadController && !reloadingForSw) {
+          reloadingForSw = true;
+          location.reload();
         }
       });
     }

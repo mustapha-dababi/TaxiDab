@@ -1,10 +1,10 @@
-const CACHE_NAME = "taxidab-v4";
+const CACHE_NAME = "taxidab-v5";
 
 const ASSETS = [
   "./",
   "./index.html",
-  "./style.css",
-  "./app.js",
+  "./style.css?v=5",
+  "./app.js?v=5",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -47,35 +47,50 @@ self.addEventListener("activate", function (event) {
   );
 });
 
+function networkFirst(request, fallbackUrl) {
+  return fetch(request)
+    .then(function (response) {
+      if (response && response.ok && response.type === "basic") {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(function (cache) {
+          cache.put(request, copy);
+        });
+      }
+      return response;
+    })
+    .catch(function () {
+      return caches.match(request).then(function (hit) {
+        return hit || (fallbackUrl ? caches.match(fallbackUrl) : Response.error());
+      });
+    });
+}
+
 self.addEventListener("fetch", function (event) {
   const request = event.request;
   if (request.method !== "GET") return;
   if (request.url.indexOf(self.location.origin) !== 0) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then(function (response) {
-          if (response && response.ok && response.type === "basic") {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then(function (cache) {
-              cache.put(request, copy);
-            });
-          }
-          return response;
-        })
-        .catch(function () {
-          return caches.match(request).then(function (hit) {
-            return hit || caches.match("./index.html");
-          });
-        })
-    );
+    event.respondWith(networkFirst(request, "./index.html"));
+    return;
+  }
+
+  const url = new URL(request.url);
+  const isCodeAsset =
+    url.pathname.endsWith(".html") ||
+    url.pathname.endsWith(".css") ||
+    url.pathname.endsWith(".js") ||
+    url.pathname.endsWith(".json");
+
+  if (isCodeAsset) {
+    event.respondWith(networkFirst(request, null));
     return;
   }
 
   event.respondWith(
     caches.match(request).then(function (hit) {
-      const networkFetch = fetch(request)
+      if (hit) return hit;
+      return fetch(request)
         .then(function (response) {
           if (response && response.ok && response.type === "basic") {
             const copy = response.clone();
@@ -86,10 +101,8 @@ self.addEventListener("fetch", function (event) {
           return response;
         })
         .catch(function () {
-          return hit || Response.error();
+          return Response.error();
         });
-
-      return hit ? (event.waitUntil(networkFetch), hit) : networkFetch;
     })
   );
 });
